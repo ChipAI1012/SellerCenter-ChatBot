@@ -1,0 +1,322 @@
+Local Development Setup
+
+  1. Replace Azure Services with Local Alternatives
+
+  You can run everything locally using Docker containers:
+
+  # docker-compose.yml (for local development)
+
+  version: '3.8'
+
+  services:
+    # PostgreSQL (replaces Azure Database for PostgreSQL)
+    postgres:
+      image: postgres:15-alpine
+      ports:
+        - "5432:5432"
+      environment:
+        POSTGRES_USER: postgres
+        POSTGRES_PASSWORD: postgres
+        POSTGRES_DB: seller_chat
+      volumes:
+        - postgres_data:/var/lib/postgresql/data
+
+    # Redis (replaces Azure Cache for Redis)
+    redis:
+      image: redis:7-alpine
+      ports:
+        - "6379:6379"
+      command: redis-server --appendonly yes
+      volumes:
+        - redis_data:/data
+
+    # Kafka (replaces Azure Event Hubs)
+    zookeeper:
+      image: confluentinc/cp-zookeeper:latest
+      environment:
+        ZOOKEEPER_CLIENT_PORT: 2181
+        ZOOKEEPER_TICK_TIME: 2000
+
+    kafka:
+      image: confluentinc/cp-kafka:latest
+      depends_on:
+        - zookeeper
+      ports:
+        - "9092:9092"
+      environment:
+        KAFKA_BROKER_ID: 1
+        KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+        KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+        KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+    # Elasticsearch (for search)
+    elasticsearch:
+      image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+      ports:
+        - "9200:9200"
+      environment:
+        - discovery.type=single-node
+        - xpack.security.enabled=false
+      volumes:
+        - es_data:/usr/share/elasticsearch/data
+
+    # Azurite (Azure Blob Storage emulator for local development)
+    azurite:
+      image: mcr.microsoft.com/azure-storage/azurite
+      ports:
+        - "10000:10000"  # Blob service
+        - "10001:10001"  # Queue service
+        - "10002:10002"  # Table service
+      volumes:
+        - azurite_data:/data
+      command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0
+
+  volumes:
+    postgres_data:
+    redis_data:
+    es_data:
+    azurite_data:
+
+  2. Local Environment Variables
+
+  Create a .env.local file:
+
+  # .env.local
+
+  # Application
+  NODE_ENV=development
+  PORT=3001
+
+  # Database (local PostgreSQL)
+  DATABASE_URL=postgresql://postgres:postgres@localhost:5432/seller_chat
+
+  # Redis (local)
+  REDIS_URL=redis://localhost:6379
+  REDIS_PASSWORD=
+  REDIS_DB=0
+
+  # Kafka (local)
+  KAFKA_BROKERS=localhost:9092
+  KAFKA_CLIENT_ID=seller-chat-local
+  KAFKA_GROUP_ID=seller-chat-consumer-local
+
+  # Azure Blob Storage Emulator (Azurite)
+  AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OU
+  zFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://localhost:10000/devstoreaccount1;
+  AZURE_STORAGE_CONTAINER_NAME=chat-attachments
+
+  # Elasticsearch (local)
+  ELASTICSEARCH_URL=http://localhost:9200
+
+  # Claude AI (use your real API key)
+  ANTHROPIC_API_KEY=your-anthropic-api-key-here
+  CLAUDE_MODEL=claude-sonnet-4-20250514
+  CLAUDE_MAX_TOKENS=4000
+
+  # External APIs (mock or use staging)
+  SELLER_API_URL=http://localhost:4001
+  ORDER_API_URL=http://localhost:4002
+  PRODUCT_API_URL=http://localhost:4003
+  INTERNAL_API_TOKEN=local-dev-token
+
+  # Authentication
+  JWT_SECRET=local-dev-secret-change-in-production
+  JWT_EXPIRES_IN=15m
+  REFRESH_TOKEN_EXPIRES_IN=7d
+
+  # Feature Flags
+  ENABLE_AI_AUTO_RESPONSE=true
+  ENABLE_MODERATION=false  # Disable for faster local dev
+  ENABLE_ANALYTICS=true
+
+  # Service URLs (for Python services)
+  INTEGRATION_SERVICE_URL=http://localhost:3005
+  ANALYTICS_SERVICE_URL=http://localhost:3006
+  MODERATION_SERVICE_URL=http://localhost:3008
+
+  3. Start Local Infrastructure
+
+  # Start all infrastructure services
+  docker-compose up -d
+
+  # Check services are running
+  docker-compose ps
+
+  # View logs
+  docker-compose logs -f
+
+  4. Run Services Locally
+
+  Node.js Services:
+
+  # Chat Service
+  cd services/chat-service
+  npm install
+  npx prisma generate
+  npx prisma migrate dev
+  npm run start:dev  # Runs on port 3001
+
+  # Message Service
+  cd services/message-service
+  npm install
+  npm run start:dev  # Runs on port 3002
+
+  # Real-time Service
+  cd services/realtime-service
+  npm install
+  npm run start:dev  # Runs on port 3003
+
+  Python Services:
+
+  # AI Orchestrator
+  cd services/ai-orchestrator
+  python -m venv venv
+  source venv/bin/activate  # On Windows: venv\Scripts\activate
+  pip install -r requirements.txt
+  uvicorn app.main:app --reload --port 3004
+
+  # Analytics Service
+  cd services/analytics-service
+  python -m venv venv
+  source venv/bin/activate
+  pip install -r requirements.txt
+  uvicorn app.main:app --reload --port 3006
+
+  # Moderation Service
+  cd services/moderation-service
+  python -m venv venv
+  source venv/bin/activate
+  pip install -r requirements.txt
+  python -m spacy download en_core_web_sm  # Download NLP model
+  uvicorn app.main:app --reload --port 3008
+
+  5. Frontend (Next.js)
+
+  cd frontend/customer-widget
+  npm install
+  npm run dev  # Runs on port 3000
+
+  cd frontend/seller-dashboard
+  npm install
+  npm run dev  # Runs on port 3001
+
+  cd frontend/admin-panel
+  npm install
+  npm run dev  # Runs on port 3002
+
+  6. Simplified Local Development Script
+
+  Create a dev.sh script:
+
+  #!/bin/bash
+
+  # Start infrastructure
+  echo "Starting infrastructure services..."
+  docker-compose up -d
+
+  # Wait for services to be ready
+  echo "Waiting for services to start..."
+  sleep 10
+
+  # Start backend services in background
+  echo "Starting Chat Service..."
+  cd services/chat-service && npm run start:dev &
+
+  echo "Starting Message Service..."
+  cd services/message-service && npm run start:dev &
+
+  echo "Starting AI Orchestrator..."
+  cd services/ai-orchestrator && source venv/bin/activate && uvicorn app.main:app --reload --port 3004 &
+
+  echo "Starting Analytics Service..."
+  cd services/analytics-service && source venv/bin/activate && uvicorn app.main:app --reload --port 3006 &
+
+  # Start frontend
+  echo "Starting Customer Widget..."
+  cd frontend/customer-widget && npm run dev &
+
+  echo "All services started! Check http://localhost:3000"
+
+  Make it executable:
+  chmod +x dev.sh
+  ./dev.sh
+
+  7. Testing Azure Blob Storage Locally
+
+  Azurite fully emulates Azure Blob Storage:
+
+  // Test file upload locally
+
+  const { BlobServiceClient } = require('@azure/storage-blob');
+
+  const connectionString = 'DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50u
+  SRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://localhost:10000/devstoreaccount1;';
+
+  const blobServiceClient = BlobServiceClient.fromConnectionString(connectionString);
+
+  // This works exactly like Azure Blob Storage!
+
+  8. What You DON'T Need Locally
+
+  - Azure Kubernetes Service (AKS) - just run services directly
+  - Azure Application Insights - use local logging
+  - Azure Key Vault - use .env files
+  - Azure Container Registry - no need to build Docker images
+
+  9. Recommended Local Development Flow
+
+  Option A: Full Stack (all services)
+  docker-compose up -d  # Infrastructure
+  # Then run each service manually in separate terminals
+
+  Option B: Minimal Stack (just what you're working on)
+  # Only start what you need:
+  docker-compose up -d postgres redis
+
+  # Then only run the service you're developing
+  cd services/chat-service
+  npm run start:dev
+
+  Option C: Use Turborepo (recommended for monorepo)
+  # Install Turborepo
+  npm install turbo -g
+
+  # Start everything at once
+  turbo run dev
+
+  10. Key Differences: Local vs Azure
+
+  | Feature    | Local                | Azure Production              |
+  |------------|----------------------|-------------------------------|
+  | Database   | PostgreSQL in Docker | Azure Database for PostgreSQL |
+  | Cache      | Redis in Docker      | Azure Cache for Redis         |
+  | Storage    | Azurite emulator     | Azure Blob Storage            |
+  | Kubernetes | Not needed           | AKS                           |
+  | Monitoring | Console logs         | Application Insights          |
+  | Secrets    | .env files           | Azure Key Vault               |
+
+  Quick Start Command
+
+  # Clone repo
+  git clone <your-repo>
+  cd SellerCenter-Chat
+
+  # Start infrastructure
+  docker-compose up -d
+
+  # Install dependencies
+  npm install  # Root
+  cd services/chat-service && npm install
+  cd ../ai-orchestrator && pip install -r requirements.txt
+
+  # Run migrations
+  cd services/chat-service
+  npx prisma migrate dev
+
+  # Start services (in separate terminals)
+  npm run dev:chat-service
+  npm run dev:ai-orchestrator
+  npm run dev:frontend
+
+  Yes, everything works locally! You just use Docker containers instead of Azure services. When you're ready to deploy, you switch to
+  Azure with minimal code changes (just environment variables).

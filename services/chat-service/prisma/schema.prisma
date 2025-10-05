@@ -1,0 +1,177 @@
+// Prisma Schema for Seller Center Chat System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Sellers
+// ============================================
+
+model Seller {
+  id                String   @id @default(uuid())
+  externalSellerId  String   @unique @map("external_seller_id")
+  companyName       String   @map("company_name")
+  tier              String   // basic, premium, enterprise
+  status            String   // active, inactive, suspended
+  chatSettings      Json?    @map("chat_settings")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  agents        SellerAgent[]
+  conversations Conversation[]
+
+  @@map("sellers")
+}
+
+// ============================================
+// Seller Agents
+// ============================================
+
+model SellerAgent {
+  id                  String    @id @default(uuid())
+  sellerId            String    @map("seller_id")
+  externalUserId      String    @map("external_user_id")
+  name                String
+  email               String
+  role                String    // agent, supervisor, admin
+  status              String    // online, offline, busy, away
+  maxConcurrentChats  Int       @default(5) @map("max_concurrent_chats")
+  autoAssign          Boolean   @default(true) @map("auto_assign")
+  lastActiveAt        DateTime? @map("last_active_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  seller        Seller         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+
+  @@map("seller_agents")
+}
+
+// ============================================
+// Customers
+// ============================================
+
+model Customer {
+  id                       String    @id @default(uuid())
+  externalCustomerId       String    @unique @map("external_customer_id")
+  email                    String?
+  name                     String?
+  profileData              Json?     @map("profile_data")
+  communicationPreferences Json?     @map("communication_preferences")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  conversations Conversation[]
+
+  @@map("customers")
+}
+
+// ============================================
+// Conversations
+// ============================================
+
+model Conversation {
+  id                 String    @id @default(uuid())
+  sellerId           String    @map("seller_id")
+  customerId         String    @map("customer_id")
+  assignedAgentId    String?   @map("assigned_agent_id")
+  status             String    // open, pending, resolved, closed
+  channel            String    // web, mobile, email
+  priority           String    @default("normal") // low, normal, high, urgent
+  orderId            String?   @map("order_id")
+  productIds         String[]  @map("product_ids")
+  tags               String[]  @default([])
+  metadata           Json?
+  aiHandled          Boolean   @default(false) @map("ai_handled")
+  aiConfidenceScore  Decimal?  @map("ai_confidence_score") @db.Decimal(3, 2)
+  aiTurnCount        Int       @default(0) @map("ai_turn_count")
+  firstMessageAt     DateTime? @map("first_message_at")
+  lastMessageAt      DateTime? @map("last_message_at")
+  firstResponseAt    DateTime? @map("first_response_at")
+  resolvedAt         DateTime? @map("resolved_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  seller        Seller        @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedAgent SellerAgent?  @relation(fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  messages      Message[]
+  aiInteractions AIInteraction[]
+
+  @@index([sellerId])
+  @@index([customerId])
+  @@index([assignedAgentId])
+  @@index([status])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+// ============================================
+// Messages
+// ============================================
+
+model Message {
+  id              String    @id @default(uuid())
+  conversationId  String    @map("conversation_id")
+  senderId        String    @map("sender_id")
+  senderType      String    @map("sender_type") // customer, agent, ai, system
+  content         String
+  contentType     String    @default("text") @map("content_type") // text, image, file, product_card
+  attachments     Json?
+  metadata        Json?
+  isAiGenerated   Boolean   @default(false) @map("is_ai_generated")
+  aiModel         String?   @map("ai_model")
+  aiConfidence    Decimal?  @map("ai_confidence") @db.Decimal(3, 2)
+  aiIntent        String?   @map("ai_intent")
+  deliveredAt     DateTime? @map("delivered_at")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  conversation   Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  aiInteractions AIInteraction[]
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+// ============================================
+// AI Interactions
+// ============================================
+
+model AIInteraction {
+  id                String   @id @default(uuid())
+  conversationId    String   @map("conversation_id")
+  messageId         String?  @map("message_id")
+  agentType         String   @map("agent_type") // product_expert, order_support, etc.
+  intent            String
+  inputPrompt       String   @map("input_prompt")
+  outputResponse    String   @map("output_response")
+  confidenceScore   Decimal  @map("confidence_score") @db.Decimal(3, 2)
+  toolsUsed         String[] @map("tools_used")
+  executionTimeMs   Int      @map("execution_time_ms")
+  escalated         Boolean  @default(false)
+  escalationReason  String?  @map("escalation_reason")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message      Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId])
+  @@index([messageId])
+  @@index([agentType])
+  @@map("ai_interactions")
+}
